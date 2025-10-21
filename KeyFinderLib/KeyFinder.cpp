@@ -133,18 +133,20 @@ void KeyFinder::setTargetsOnDevice()
     _device->setTargets(_targets);
 }
 
-void KeyFinder::init()
+void KeyFinder::init(bool reinitDevice)  // <<< COM o parâmetro!
 {
-    Logger::log(LogLevel::Info, "DEBUG INIT -> start=" + _startKey.toString(16) + " end=" + _endKey.toString(16));
+    Logger::log(LogLevel::Info, "KeyFinder init: start=" + _startKey.toString(16) + " end=" + _endKey.toString(16));
 
-    _nextKey = _startKey; // força o início correto a cada bloco
+    _nextKey = _startKey;
     _total = 0;
     _iterCount = 0;
 
-    _device->init(_nextKey, _compression, _stride);
-    _nextKeyBase = _device->getNextKey();   // <<< baseline pós-init
+    // Só reinicializa o device se solicitado
+    if (reinitDevice) {
+        _device->init(_nextKey, _compression, _stride);
+    }
 
-    // guarda hora de início em ms para evitar encerrar imediatamente
+    _nextKeyBase = _device->getNextKey();
     _initTimestamp = util::getSystemTime();
 }
 

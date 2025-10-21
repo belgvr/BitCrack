@@ -65,6 +65,8 @@ public:
 	void setTargets(std::vector<std::string> &targets);
 
     secp256k1::uint256 getNextKey();
+	void init(bool reinitDevice = true);
+
 };
 
 #endif

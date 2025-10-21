@@ -579,3 +579,21 @@ secp256k1::uint256 CLKeySearchDevice::getNextKey()
 
     return _start + secp256k1::uint256(totalPoints) * _iterations * _stride;
 }
+
+void CLKeySearchDevice::setStartKey(const secp256k1::uint256& newStart)
+{
+    if (newStart.cmp(secp256k1::N) >= 0) {
+        throw KeySearchException("Starting key is out of range");
+    }
+
+    // Apenas atualiza o ponteiro de início e reseta iterações
+    _start = newStart;
+    _iterations = 0;
+
+    // Limpa os resultados pendentes
+    _results.clear();
+
+    // Reseta o contador de resultados no device
+    unsigned int zero = 0;
+    _clContext->copyHostToDevice(&zero, _deviceResultsCount, sizeof(unsigned int));
+}

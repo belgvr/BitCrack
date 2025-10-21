@@ -6,6 +6,13 @@
 #include <random>
 #include <chrono>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+
 #include "KeyFinder.h"
 #include "AddressUtil.h"
 #include "util.h"
@@ -91,7 +98,6 @@ void resultCallback(KeySearchResult info)
 {
     // A privateKey já vem correta do device - não precisa normalizar!
 
-    // Grava SEMPRE no arquivo (usa -o se tiver, senão found.txt)
     std::string line = info.address + " " +
         info.privateKey.toString(16) + " " +
         info.publicKey.toString(info.compressed);
@@ -99,8 +105,93 @@ void resultCallback(KeySearchResult info)
     std::string outFile = _config.resultsFile.length() ? _config.resultsFile : "found.txt";
     util::appendToFile(outFile, line);
 
-    Logger::log(LogLevel::Info,
-        "Found key for address '" + info.address + "'. Written to '" + outFile + "'");
+    // ============================================
+    // 🎉 CELEBRAÇÃO ÉPICA 🎉
+    // ============================================
+
+    // Limpa a tela
+#ifdef _WIN32
+    system("cls");
+#else
+    system("clear");
+#endif
+
+    // Banner gigante com cores (ANSI escape codes)
+    printf("\n\n");
+    printf("\033[1;32m"); // Verde brilhante
+    printf("████████████████████████████████████████████████████████████████████\n");
+    printf("█                                                                  █\n");
+    printf("█  ██████╗ ██╗████████╗ ██████╗ ██████╗ ██╗███╗   ██╗            █\n");
+    printf("█  ██╔══██╗██║╚══██╔══╝██╔════╝██╔═══██╗██║████╗  ██║            █\n");
+    printf("█  ██████╔╝██║   ██║   ██║     ██║   ██║██║██╔██╗ ██║            █\n");
+    printf("█  ██╔══██╗██║   ██║   ██║     ██║   ██║██║██║╚██╗██║            █\n");
+    printf("█  ██████╔╝██║   ██║   ╚██████╗╚██████╔╝██║██║ ╚████║            █\n");
+    printf("█  ╚═════╝ ╚═╝   ╚═╝    ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝            █\n");
+    printf("█                                                                  █\n");
+    printf("█          ███████╗ ██████╗ ██╗   ██╗███╗   ██╗██████╗           █\n");
+    printf("█          ██╔════╝██╔═══██╗██║   ██║████╗  ██║██╔══██╗          █\n");
+    printf("█          █████╗  ██║   ██║██║   ██║██╔██╗ ██║██║  ██║          █\n");
+    printf("█          ██╔══╝  ██║   ██║██║   ██║██║╚██╗██║██║  ██║          █\n");
+    printf("█          ██║     ╚██████╔╝╚██████╔╝██║ ╚████║██████╔╝          █\n");
+    printf("█          ╚═╝      ╚═════╝  ╚═════╝ ╚═╝  ╚═══╝╚═════╝           █\n");
+    printf("█                                                                  █\n");
+    printf("████████████████████████████████████████████████████████████████████\n");
+    printf("\033[0m"); // Reset cor
+    printf("\n");
+
+    // Efeito de "piscar" com cores alternadas
+    for (int i = 0; i < 5; i++) {
+        printf("\033[1;33m*** KEY FOUND! KEY FOUND! KEY FOUND! ***\033[0m\n");
+#ifdef _WIN32
+        Sleep(200);
+#else
+        usleep(200000);
+#endif
+        printf("\033[1;31m*** KEY FOUND! KEY FOUND! KEY FOUND! ***\033[0m\n");
+#ifdef _WIN32
+        Sleep(200);
+#else
+        usleep(200000);
+#endif
+    }
+
+    printf("\n");
+    printf("\033[1;36m"); // Ciano brilhante
+    printf("╔══════════════════════════════════════════════════════════════════╗\n");
+    printf("║                         RESULTADO FINAL                          ║\n");
+    printf("╚══════════════════════════════════════════════════════════════════╝\n");
+    printf("\033[0m");
+
+    printf("\n");
+    printf("\033[1;37m📍 Address:\033[0m\n");
+    printf("   \033[1;32m%s\033[0m\n\n", info.address.c_str());
+
+    printf("\033[1;37m🔑 Private Key:\033[0m\n");
+    printf("   \033[1;33m%s\033[0m\n\n", info.privateKey.toString(16).c_str());
+
+    printf("\033[1;37m🔓 Public Key:\033[0m\n");
+    printf("   \033[1;35m%s\033[0m\n\n", info.publicKey.toString(info.compressed).c_str());
+
+    printf("\033[1;36m");
+    printf("╔══════════════════════════════════════════════════════════════════╗\n");
+    printf("║           Resultado salvo em: %-34s ║\n", outFile.c_str());
+    printf("╚══════════════════════════════════════════════════════════════════╝\n");
+    printf("\033[0m");
+
+    printf("\n\n");
+
+    // Beep sonoro (7 beeps)
+    for (int i = 0; i < 7; i++) {
+        printf("\a"); // Bell character
+        fflush(stdout);
+#ifdef _WIN32
+        Sleep(300);
+#else
+        usleep(300000);
+#endif
+    }
+
+    Logger::log(LogLevel::Info, "Found key for address '" + info.address + "'. Written to '" + outFile + "'");
 
     g_found = true;
     g_foundLine = line;
@@ -414,6 +505,9 @@ int run()
         if (_config.hybridStep > 0) {
             Logger::log(LogLevel::Info, "Hybrid mode enabled: block size = " + util::format(_config.hybridStep));
 
+            // >>> INICIALIZA UMA VEZ SÓ (gera starting points)
+            d->init(_config.startKey, _config.compression, _config.stride);
+
             std::random_device rd;
             std::mt19937_64 rng(rd());
 
@@ -421,14 +515,12 @@ int run()
             secp256k1::uint256 stepSize = secp256k1::uint256(_config.hybridStep);
 
             while (true) {
-                // random 256-bit
+                // Gera offset aleatório
                 secp256k1::uint256 randomOffset(0);
                 for (int i = 0; i < 4; i++) {
                     uint64_t r = rng();
-                    // 2^64 como string p/ evitar literal gigante
                     randomOffset = (randomOffset * secp256k1::uint256("18446744073709551616")) + secp256k1::uint256(r);
                 }
-                // reduz para o intervalo
                 while (randomOffset.cmp(totalRange) >= 0) {
                     randomOffset = randomOffset.div(2);
                 }
@@ -438,14 +530,10 @@ int run()
                 if (randomEnd.cmp(_config.endKey) > 0) randomEnd = _config.endKey;
                 if (randomStart.cmp(randomEnd) >= 0)   continue;
 
-                Logger::log(LogLevel::Info, "Hybrid scan range: " + randomStart.toString(16) + " -> " + randomEnd.toString(16));
+                Logger::log(LogLevel::Info, "Hybrid jump: " + randomStart.toString(16));
 
-                // >>> define mini-range global pro callback normalizar a privkey
-                g_rangeStart = randomStart;
-                g_rangeEnd = randomEnd;
-
-                // init device e roda
-                d->init(randomStart, _config.compression, _config.stride);
+                // >>> APENAS REPOSICIONA (sem regenerar!)
+                d->setStartKey(randomStart);
 
                 KeyFinder f(randomStart, randomEnd, _config.compression, d, _config.stride);
                 f.setResultCallback(resultCallback);
@@ -457,10 +545,11 @@ int run()
                 else
                     f.setTargets(_config.targets);
 
-                f.init();
-                f.run();
+                // >>> NÃO chama f.init() pra não chamar device->init() de novo
+                // Precisamos ajustar o KeyFinder também...
 
-                // Se achou, encerra geral
+                f.run();  // <<< isso ainda vai chamar init() internamente :(
+
                 if (g_found.load()) {
                     Logger::log(LogLevel::Info, "Target found. Stopping hybrid search.");
                     delete d;
@@ -472,16 +561,14 @@ int run()
                     delete d;
                     return 0;
                 }
-
-                if (randomEnd.cmp(_config.endKey) >= 0) {
-                    Logger::log(LogLevel::Info, "Reached end of keyspace, restarting hybrid loop.");
-                }
             }
 
-            // segurança
             delete d;
             return 0;
         }
+
+
+
 
         // =========================
         // MODO NORMAL (sequencial)
@@ -497,7 +584,7 @@ int run()
         f.setStatusInterval(_config.statusInterval);
         f.setStatusCallback(statusCallback);
 
-        f.init();
+        f.init(false);
 
         if (!_config.targetsFile.empty())
             f.setTargets(_config.targetsFile);
