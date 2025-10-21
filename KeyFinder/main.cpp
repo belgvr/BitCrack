@@ -505,9 +505,6 @@ int run()
         if (_config.hybridStep > 0) {
             Logger::log(LogLevel::Info, "Hybrid mode enabled: block size = " + util::format(_config.hybridStep));
 
-            // >>> INICIALIZA UMA VEZ SÓ (gera starting points)
-            d->init(_config.startKey, _config.compression, _config.stride);
-
             std::random_device rd;
             std::mt19937_64 rng(rd());
 
@@ -532,8 +529,8 @@ int run()
 
                 Logger::log(LogLevel::Info, "Hybrid jump: " + randomStart.toString(16));
 
-                // >>> APENAS REPOSICIONA (sem regenerar!)
-                d->setStartKey(randomStart);
+                // >>> REINICIALIZA o device com a nova chave (garante chave privada correta!)
+                d->init(randomStart, _config.compression, _config.stride);
 
                 KeyFinder f(randomStart, randomEnd, _config.compression, d, _config.stride);
                 f.setResultCallback(resultCallback);
@@ -545,10 +542,9 @@ int run()
                 else
                     f.setTargets(_config.targets);
 
-                // >>> NÃO chama f.init() pra não chamar device->init() de novo
-                // Precisamos ajustar o KeyFinder também...
-
-                f.run();  // <<< isso ainda vai chamar init() internamente :(
+                // >>> NÃO reinicializa de novo (device já foi inicializado acima)
+                f.init(false);
+                f.run();
 
                 if (g_found.load()) {
                     Logger::log(LogLevel::Info, "Target found. Stopping hybrid search.");
@@ -567,16 +563,9 @@ int run()
             return 0;
         }
 
-
-
-
         // =========================
         // MODO NORMAL (sequencial)
         // =========================
-        // >>> define mini-range global pro callback
-        g_rangeStart = _config.nextKey;
-        g_rangeEnd = _config.endKey;
-
         d->init(_config.nextKey, _config.compression, _config.stride);
 
         KeyFinder f(_config.nextKey, _config.endKey, _config.compression, d, _config.stride);
@@ -584,13 +573,12 @@ int run()
         f.setStatusInterval(_config.statusInterval);
         f.setStatusCallback(statusCallback);
 
-        f.init(false);
-
         if (!_config.targetsFile.empty())
             f.setTargets(_config.targetsFile);
         else
             f.setTargets(_config.targets);
 
+        f.init(false);
         f.run();
 
         if (g_found.load()) {

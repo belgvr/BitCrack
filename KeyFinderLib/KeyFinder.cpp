@@ -133,7 +133,7 @@ void KeyFinder::setTargetsOnDevice()
     _device->setTargets(_targets);
 }
 
-void KeyFinder::init(bool reinitDevice)  // <<< COM o parâmetro!
+void KeyFinder::init(bool reinitDevice)
 {
     Logger::log(LogLevel::Info, "KeyFinder init: start=" + _startKey.toString(16) + " end=" + _endKey.toString(16));
 
@@ -141,9 +141,12 @@ void KeyFinder::init(bool reinitDevice)  // <<< COM o parâmetro!
     _total = 0;
     _iterCount = 0;
 
-    // Só reinicializa o device se solicitado
     if (reinitDevice) {
         _device->init(_nextKey, _compression, _stride);
+    }
+    else {
+        // Modo híbrido: apenas reposiciona
+        _device->setStartKey(_nextKey);
     }
 
     _nextKeyBase = _device->getNextKey();

@@ -586,8 +586,10 @@ void CLKeySearchDevice::setStartKey(const secp256k1::uint256& newStart)
         throw KeySearchException("Starting key is out of range");
     }
 
-    // Apenas atualiza o ponteiro de início e reseta iterações
+    // Atualiza o ponteiro de início
     _start = newStart;
+
+    // >>> CRÍTICO: Reseta as iterações para 0!
     _iterations = 0;
 
     // Limpa os resultados pendentes
@@ -596,4 +598,6 @@ void CLKeySearchDevice::setStartKey(const secp256k1::uint256& newStart)
     // Reseta o contador de resultados no device
     unsigned int zero = 0;
     _clContext->copyHostToDevice(&zero, _deviceResultsCount, sizeof(unsigned int));
+
+    // Logger::log(LogLevel::Info, "Device repositioned to: " + newStart.toString(16));  // <<< Opcional
 }
