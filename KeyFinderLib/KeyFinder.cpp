@@ -1,5 +1,6 @@
-#include <fstream>
+﻿#include <fstream>
 #include <iostream>
+
 
 #include "KeyFinder.h"
 #include "util.h"
@@ -134,10 +135,19 @@ void KeyFinder::setTargetsOnDevice()
 
 void KeyFinder::init()
 {
-	Logger::log(LogLevel::Info, "Initializing " + _device->getDeviceName());
+    Logger::log(LogLevel::Info, "DEBUG INIT -> start=" + _startKey.toString(16) + " end=" + _endKey.toString(16));
 
-    _device->init(_startKey, _compression, _stride);
+    _nextKey = _startKey; // força o início correto a cada bloco
+    _total = 0;
+    _iterCount = 0;
+
+    _device->init(_nextKey, _compression, _stride);
+    _nextKeyBase = _device->getNextKey();   // <<< baseline pós-init
+
+    // guarda hora de início em ms para evitar encerrar imediatamente
+    _initTimestamp = util::getSystemTime();
 }
+
 
 
 void KeyFinder::stop()
@@ -161,95 +171,125 @@ bool KeyFinder::isTargetInList(const unsigned int hash[5])
 
 void KeyFinder::run()
 {
-    uint64_t pointsPerIteration = _device->keysPerStep();
+    // Quantas keys o device processa por iteração (estável para o kernel).
+    const uint64_t pointsPerIteration = _device->keysPerStep();
 
-	_running = true;
+    // Tamanho do mini-range (end - start + 1).
+    // span >= 1; no híbrido é exatamente o tamanho do bloco.
+    secp256k1::uint256 span = (_endKey - _startKey) + secp256k1::uint256(1);
 
-	util::Timer timer;
+    // Progresso real: acumulamos o número de chaves processadas, independentemente do que o device reporta como "nextKey".
+    secp256k1::uint256 processed(0);
 
-	timer.start();
+    _running = true;
 
-	uint64_t prevIterCount = 0;
+    util::Timer timer;
+    timer.start();
 
-	_totalTime = 0;
+    _totalTime = 0;
+    uint64_t prevIterCount = 0;
+    _iterCount = 0;
+    _total = 0;
 
-	while(_running) {
+    // Parâmetros do status
+    if (_statusInterval == 0) _statusInterval = 1000; // 1s padrão
 
+    while (_running) {
+
+        // 1) Executa uma iteração de busca na GPU/CL
         _device->doStep();
         _iterCount++;
 
-		// Update status
-		uint64_t t = timer.getTime();
+        // 2) Contabiliza as keys processadas nesta iteração
+        //    (não dependemos de getNextKey()).
+        processed = processed + secp256k1::uint256(pointsPerIteration);
 
-		if(t >= _statusInterval) {
+        // 3) Atualização periódica de status (usa 'processed' como total)
+        uint64_t t = timer.getTime();
+        if (t >= _statusInterval) {
+            KeySearchStatus info;
 
-			KeySearchStatus info;
+            // Avanço desde o último status, em keys
+            uint64_t itersDelta = (_iterCount - prevIterCount);
+            uint64_t keysDelta = itersDelta * pointsPerIteration;
 
-			uint64_t count = (_iterCount - prevIterCount) * pointsPerIteration;
+            // Total desde o início (em uint64 para imprimir; no híbrido cabe tranquilo)
+            // Nota: se quiser total 256-bit, teria que formatar manualmente, mas para blocos até ~1e12 é ok.
+            // _total é apenas para mostrar, não para controle de parada.
+            _total += keysDelta;
 
-			_total += count;
+            double seconds = (double)t / 1000.0;
+            info.speed = (seconds > 0.0) ? ((double)keysDelta / seconds) / 1e6 : 0.0; // MKey/s
+            info.total = _total;
+            info.totalTime = _totalTime;
 
-			double seconds = (double)t / 1000.0;
+            uint64_t freeMem = 0, totalMem = 0;
+            _device->getMemoryInfo(freeMem, totalMem);
+            info.freeMemory = freeMem;
+            info.deviceMemory = totalMem;
+            info.deviceName = _device->getDeviceName();
+            info.targets = _targets.size();
 
-			info.speed = (double)((double)count / seconds) / 1000000.0;
-
-			info.total = _total;
-
-			info.totalTime = _totalTime;
-
-			uint64_t freeMem = 0;
-
-			uint64_t totalMem = 0;
-
-			_device->getMemoryInfo(freeMem, totalMem);
-
-			info.freeMemory = freeMem;
-			info.deviceMemory = totalMem;
-			info.deviceName = _device->getDeviceName();
-			info.targets = _targets.size();
+            // nextKey aqui é só informativo (não usamos p/ parada)
             info.nextKey = getNextKey();
 
-			_statusCallback(info);
+            if (_statusCallback) _statusCallback(info);
 
-			timer.start();
-			prevIterCount = _iterCount;
-			_totalTime += t;
-		}
+            timer.start();
+            prevIterCount = _iterCount;
+            _totalTime += t;
+        }
 
+        // 4) Coleta resultados encontrados (se houver)
         std::vector<KeySearchResult> results;
-
-        if(_device->getResults(results) > 0) {
-
-			for(unsigned int i = 0; i < results.size(); i++) {
-
-				KeySearchResult info;
+        int found = _device->getResults(results);
+        if (found > 0) {
+            for (unsigned int i = 0; i < results.size(); i++) {
+                KeySearchResult info;
                 info.privateKey = results[i].privateKey;
                 info.publicKey = results[i].publicKey;
-				info.compressed = results[i].compressed;
-				info.address = Address::fromPublicKey(results[i].publicKey, results[i].compressed);
+                info.compressed = results[i].compressed;
+                info.address = Address::fromPublicKey(results[i].publicKey, results[i].compressed);
 
-				_resultCallback(info);
-			}
+                if (_resultCallback) {
+                    _resultCallback(info);
+                }
+                else {
+                    Logger::log(LogLevel::Info, "Found: " + info.address + " (no result callback set)");
+                }
+            }
+            for (unsigned int i = 0; i < results.size(); i++) {
+                removeTargetFromList(results[i].hash);
+            }
+        }
 
-			// Remove the hashes that were found
-			for(unsigned int i = 0; i < results.size(); i++) {
-				removeTargetFromList(results[i].hash);
-			}
-		}
-
-        // Stop if there are no keys left
-        if(_targets.size() == 0) {
+        // 5) Se não restam targets, encerra
+        if (_targets.size() == 0) {
             Logger::log(LogLevel::Info, "No targets remaining");
             _running = false;
+            break;
         }
 
-		// Stop if we searched the entire range
-        if(_device->getNextKey().cmp(_endKey) >= 0 || _device->getNextKey().cmp(_startKey) < 0) {
-            Logger::log(LogLevel::Info, "Reached end of keyspace");
+        // 6) Critério REAL de término do mini-range:
+        //    parar quando 'processed' >= 'span'.
+        if (processed.cmp(span) >= 0) {
+            Logger::log(LogLevel::Info, "Hybrid block completed (end of mini-range)");
             _running = false;
+            break;
         }
-	}
+
+        // continua...
+    }
+
+    // Log final
+    Logger::log(
+        LogLevel::Info,
+        "KeyFinder stopped. Total keys processed: " + util::formatThousands(_total)
+    );
 }
+
+
+
 
 secp256k1::uint256 KeyFinder::getNextKey()
 {

@@ -25,6 +25,10 @@ private:
 	uint64_t _iterCount;
 	uint64_t _total;
 	uint64_t _totalTime;
+	secp256k1::uint256 _nextKey;
+	secp256k1::uint256 _nextKeyBase;
+	uint64_t _initTimestamp = 0;   // ms do sistema quando init() foi chamado
+
 
     secp256k1::uint256 _startKey;
     secp256k1::uint256 _endKey;
